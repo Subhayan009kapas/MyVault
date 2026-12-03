@@ -1,0 +1,26 @@
+# Configuration of the 3 Containers
+
+
+services:
+  backend:
+    build: ./backend
+    container_name: myvault-api
+    ports:
+      - "8479:8479"
+    volumes:
+     - ./backend:/app
+
+  database:
+    image: postgres:16
+    container_name: myvault-db
+    environment:
+      POSTGRES_USER: myvault_user
+      POSTGRES_PASSWORD: myvault_password
+      POSTGRES_DB: myvault_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - myvault_data:/var/lib/postgresql/data
+
+volumes:
+  myvault_data:
