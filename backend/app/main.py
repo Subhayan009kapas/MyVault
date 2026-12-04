@@ -1,20 +1,71 @@
-
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from passlib.context import CryptContext
+from uuid import UUID, uuid4
+import os
+from pathlib import Path
 
-from app.database import engine
-from app.dependencies import get_db
-from app.models import User , Note
-from app.schemas import UserCreate, UserResponse , UserLogin , TokenResponse , NoteCreate , NoteResponse
-from app.security import create_access_token , verify_access_token
 from app.dependencies import get_db, get_current_user
-from uuid import UUID
+from app.models import User, Note
+from app.schemas import (
+    UserCreate,
+    UserResponse,
+    UserLogin,
+    TokenResponse,
+    NoteCreate,
+    NoteResponse,
+)
+from app.security import create_access_token
 
 app = FastAPI()
 
+UPLOAD_DIR = Path("uploads")
+UPLOAD_DIR.mkdir(exist_ok=True)
+
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt"}
+
 # Password hashing configuration
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+async def save_upload(file: UploadFile) -> tuple[str, str]:
+    original_name = Path(file.filename or "").name
+    if not original_name:
+        raise HTTPException(
+            status_code=400,
+            detail="Filename is required"
+        )
+
+    ext = Path(original_name).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="File type not allowed"
+        )
+
+    unique_name = f"{uuid4()}{ext}"
+    save_path = UPLOAD_DIR / unique_name
+
+    total_size = 0
+    try:
+        with open(save_path, "wb") as destination:
+            while chunk := await file.read(1024 * 1024):
+                total_size += len(chunk)
+                if total_size > MAX_FILE_SIZE:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="File too large (max 10 MB)"
+                    )
+                destination.write(chunk)
+        return original_name, str(save_path)
+    except Exception:
+        save_path.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+
 
 @app.get("/")
 def home():
@@ -49,7 +100,7 @@ def register_user(user: UserCreate, db: Session = Depends(get_db)):
     return new_user
 
 
-@app.post('/login' , response_model=TokenResponse)
+@app.post("/login", response_model=TokenResponse)
 def login_user(user: UserLogin, db: Session = Depends(get_db)):
 
     # Find user by email
@@ -91,64 +142,190 @@ def get_my_profile(
     return current_user
 
 
-@app.post("/notes",response_model=NoteResponse , status_code=201)
+@app.post("/notes", response_model=NoteResponse, status_code=201)
 def create_note(
-    note:NoteCreate , 
-    db:Session=Depends(get_db) ,
-    current_user:User=Depends(get_current_user)
-    ):
-    new_note=Note(text=note.text , user_id=current_user.id)
+    note: NoteCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    new_note = Note(text=note.text, user_id=current_user.id)
     db.add(new_note)
     db.commit()
     db.refresh(new_note)
 
     return new_note
 
-@app.get("/allNotes" , response_model=list[NoteResponse])
+
+@app.get("/allNotes", response_model=list[NoteResponse])
 def get_notes(
-    db:Session=Depends(get_db) ,
-    current_user:User=Depends(get_current_user)
-    ):
-    notes=db.query(Note).filter(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    notes = db.query(Note).filter(
         Note.user_id == current_user.id
     ).all()
     return notes
 
 
-@app.put("/notes/{note_id}" , response_model=NoteResponse)
+@app.put("/notes/{note_id}", response_model=NoteResponse)
 def update_note(
-    note_id:UUID ,
-    note_data:NoteCreate , 
-    db:Session=Depends(get_db) ,
-    current_user:User=Depends(get_current_user)
-    ):
-    note=db.query(Note).filter(
-        Note.id==note_id,
+    note_id: UUID,
+    note_data: NoteCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    note = db.query(Note).filter(
+        Note.id == note_id,
         Note.user_id == current_user.id
     ).first()
-    
+
     if note is None:
         raise HTTPException(
             status_code=404,
             detail="Note not found"
         )
-    note.text=note_data.text
+    note.text = note_data.text
     db.commit()
     db.refresh(note)
     return note
 
-@app.delete("/notes/{note_id}" )
+
+@app.delete("/notes/{note_id}")
 def delete_note(
-    note_id:UUID ,
-    db:Session=Depends(get_db) ,
-    current_user:User=Depends(get_current_user) 
-    ):
-    note=db.query(Note).filter(
-        Note.id==note_id,
+    note_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    note = db.query(Note).filter(
+        Note.id == note_id,
         Note.user_id == current_user.id
     ).first()
+
+    if note is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Note not found"
+        )
+
+    if note.file_path and os.path.exists(note.file_path):
+        os.remove(note.file_path)
+
     db.delete(note)
     db.commit()
     return {
         "message": "Note deleted successfully"
     }
+
+
+@app.post("/notes/upload", response_model=NoteResponse, status_code=201)
+async def upload_file(
+    file: UploadFile = File(...),
+    text: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    file_name, file_path = await save_upload(file)
+
+    new_note = Note(
+        text=text,
+        file_name=file_name,
+        file_path=file_path,
+        user_id=current_user.id,
+    )
+    db.add(new_note)
+    db.commit()
+    db.refresh(new_note)
+    return new_note
+
+
+@app.get("/notes/files", response_model=list[NoteResponse])
+def get_my_files(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    files = db.query(Note).filter(
+        Note.user_id == current_user.id,
+        Note.file_name.isnot(None),
+    ).all()
+    return files
+
+
+@app.post("/notes/{note_id}/attachment", response_model=NoteResponse)
+async def upload_attachment(
+    note_id: UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    note = db.query(Note).filter(
+        Note.id == note_id,
+        Note.user_id == current_user.id,
+    ).first()
+
+    if note is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Note not found",
+        )
+
+    old_path = note.file_path
+
+    # Save new file first, then remove old (safe replacement)
+    file_name, file_path = await save_upload(file)
+
+    if old_path and os.path.exists(old_path):
+        os.remove(old_path)
+
+    note.file_name = file_name
+    note.file_path = file_path
+
+    db.commit()
+    db.refresh(note)
+    return note
+
+
+@app.get("/notes/{note_id}/attachment")
+def download_attachment(
+    note_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    note = db.query(Note).filter(
+        Note.id == note_id,
+        Note.user_id == current_user.id,
+    ).first()
+
+    if note is None or not note.file_path:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    if not os.path.exists(note.file_path):
+        raise HTTPException(status_code=404, detail="File missing on server")
+
+    return FileResponse(
+        path=note.file_path,
+        filename=note.file_name,
+    )
+
+
+@app.delete("/notes/{note_id}/attachment", response_model=NoteResponse)
+def delete_attachment(
+    note_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    note = db.query(Note).filter(
+        Note.id == note_id,
+        Note.user_id == current_user.id,
+    ).first()
+
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+    if note.file_path and os.path.exists(note.file_path):
+        os.remove(note.file_path)
+
+    note.file_name = None
+    note.file_path = None
+    db.commit()
+    db.refresh(note)
+    return note
