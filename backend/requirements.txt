@@ -6,3 +6,4 @@ alembic
 pydantic[email]
 passlib[bcrypt]
 PyJWT
+python-multipart
