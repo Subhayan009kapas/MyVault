@@ -2,6 +2,7 @@ from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from passlib.context import CryptContext
+from fastapi.middleware.cors import CORSMiddleware
 from uuid import UUID, uuid4
 import os
 from pathlib import Path
@@ -19,6 +20,19 @@ from app.schemas import (
 from app.security import create_access_token
 
 app = FastAPI()
+
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
@@ -321,9 +335,19 @@ def download_attachment(
     if not os.path.exists(note.file_path):
         raise HTTPException(status_code=404, detail="File missing on server")
 
+    media_types = {
+        ".pdf": "application/pdf",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".txt": "text/plain",
+    }
+    ext = Path(note.file_name or note.file_path).suffix.lower()
+
     return FileResponse(
         path=note.file_path,
         filename=note.file_name,
+        media_type=media_types.get(ext),
     )
 
 

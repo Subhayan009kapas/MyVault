@@ -9,6 +9,7 @@ services:
       - "8479:8479"
     volumes:
      - ./backend:/app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8479", "--reload"]
 
   database:
     image: postgres:16

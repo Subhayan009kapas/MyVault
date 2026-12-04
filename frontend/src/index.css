@@ -1,0 +1,106 @@
+:root {
+  --ink: #14201c;
+  --ink-soft: #3a4a44;
+  --mist: #e7efea;
+  --mist-deep: #d5e2da;
+  --panel: rgba(255, 255, 255, 0.72);
+  --panel-strong: #f7fbf8;
+  --line: rgba(20, 32, 28, 0.12);
+  --accent: #1f6f5b;
+  --accent-deep: #145445;
+  --accent-glow: rgba(31, 111, 91, 0.18);
+  --danger: #b42318;
+  --warn: #9a6700;
+  --radius: 18px;
+  --shadow: 0 24px 60px rgba(20, 32, 28, 0.12);
+  --font-display: "Syne", sans-serif;
+  --font-body: "Figtree", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-body);
+  background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(31, 111, 91, 0.18), transparent 55%),
+    radial-gradient(900px 500px at 100% 0%, rgba(20, 32, 28, 0.08), transparent 50%),
+    linear-gradient(160deg, #eef5f1 0%, var(--mist) 45%, #dce8e1 100%);
+  background-attachment: fixed;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.03);
+  }
+}
+
+.rise {
+  animation: rise-in 0.55s ease both;
+}
+
+.rise-delay-1 {
+  animation-delay: 0.08s;
+}
+
+.rise-delay-2 {
+  animation-delay: 0.16s;
+}
+
+.rise-delay-3 {
+  animation-delay: 0.24s;
+}
