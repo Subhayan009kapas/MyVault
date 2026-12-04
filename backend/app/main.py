@@ -8,7 +8,7 @@ from app.dependencies import get_db
 from app.models import User
 from app.schemas import UserCreate, UserResponse , UserLogin , TokenResponse
 from app.security import create_access_token , verify_access_token
-
+from app.dependencies import get_db, get_current_user
 app = FastAPI()
 
 # Password hashing configuration
@@ -79,3 +79,10 @@ def login_user(user: UserLogin, db: Session = Depends(get_db)):
         "access_token": access_token,
         "token_type": "bearer"
     }
+
+@app.get("/me", response_model=UserResponse)
+def get_my_profile(
+    current_user: User = Depends(get_current_user)
+):
+    return current_user
+
