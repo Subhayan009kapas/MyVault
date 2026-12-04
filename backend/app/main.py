@@ -207,11 +207,18 @@ def delete_note(
             detail="Note not found"
         )
 
-    if note.file_path and os.path.exists(note.file_path):
-        os.remove(note.file_path)
+    old_path = note.file_path
 
     db.delete(note)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    if old_path and os.path.exists(old_path):
+        os.remove(old_path)
+
     return {
         "message": "Note deleted successfully"
     }
@@ -233,8 +240,14 @@ async def upload_file(
         user_id=current_user.id,
     )
     db.add(new_note)
-    db.commit()
-    db.refresh(new_note)
+    try:
+        db.commit()
+        db.refresh(new_note)
+    except Exception:
+        db.rollback()
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise
     return new_note
 
 
@@ -270,17 +283,24 @@ async def upload_attachment(
 
     old_path = note.file_path
 
-    # Save new file first, then remove old (safe replacement)
+    # Save new file first; only remove old file after DB commit succeeds
     file_name, file_path = await save_upload(file)
-
-    if old_path and os.path.exists(old_path):
-        os.remove(old_path)
 
     note.file_name = file_name
     note.file_path = file_path
 
-    db.commit()
-    db.refresh(note)
+    try:
+        db.commit()
+        db.refresh(note)
+    except Exception:
+        db.rollback()
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        raise
+
+    if old_path and old_path != file_path and os.path.exists(old_path):
+        os.remove(old_path)
+
     return note
 
 
@@ -321,11 +341,19 @@ def delete_attachment(
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
 
-    if note.file_path and os.path.exists(note.file_path):
-        os.remove(note.file_path)
+    old_path = note.file_path
 
     note.file_name = None
     note.file_path = None
-    db.commit()
-    db.refresh(note)
+
+    try:
+        db.commit()
+        db.refresh(note)
+    except Exception:
+        db.rollback()
+        raise
+
+    if old_path and os.path.exists(old_path):
+        os.remove(old_path)
+
     return note
