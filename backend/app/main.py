@@ -1,11 +1,9 @@
 from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from fastapi.middleware.cors import CORSMiddleware
-from uuid import UUID, uuid4
+from uuid import UUID
 import os
-from pathlib import Path
 
 from app.dependencies import get_db, get_current_user
 from app.models import User, Note
@@ -18,67 +16,29 @@ from app.schemas import (
     NoteResponse,
 )
 from app.security import create_access_token
+from app.storage import save_upload, delete_stored_file, open_stored_file
 
 app = FastAPI()
 
-
+cors_origins = [
+    o.strip()
+    for o in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if o.strip()
+]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-UPLOAD_DIR = Path("uploads")
-UPLOAD_DIR.mkdir(exist_ok=True)
-
-MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
-ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt"}
-
 # Password hashing configuration
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-
-async def save_upload(file: UploadFile) -> tuple[str, str]:
-    original_name = Path(file.filename or "").name
-    if not original_name:
-        raise HTTPException(
-            status_code=400,
-            detail="Filename is required"
-        )
-
-    ext = Path(original_name).suffix.lower()
-    if ext not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail="File type not allowed"
-        )
-
-    unique_name = f"{uuid4()}{ext}"
-    save_path = UPLOAD_DIR / unique_name
-
-    total_size = 0
-    try:
-        with open(save_path, "wb") as destination:
-            while chunk := await file.read(1024 * 1024):
-                total_size += len(chunk)
-                if total_size > MAX_FILE_SIZE:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="File too large (max 10 MB)"
-                    )
-                destination.write(chunk)
-        return original_name, str(save_path)
-    except Exception:
-        save_path.unlink(missing_ok=True)
-        raise
-    finally:
-        await file.close()
 
 
 @app.get("/")
@@ -230,8 +190,7 @@ def delete_note(
         db.rollback()
         raise
 
-    if old_path and os.path.exists(old_path):
-        os.remove(old_path)
+    delete_stored_file(old_path)
 
     return {
         "message": "Note deleted successfully"
@@ -259,8 +218,7 @@ async def upload_file(
         db.refresh(new_note)
     except Exception:
         db.rollback()
-        if os.path.exists(file_path):
-            os.remove(file_path)
+        delete_stored_file(file_path)
         raise
     return new_note
 
@@ -308,12 +266,11 @@ async def upload_attachment(
         db.refresh(note)
     except Exception:
         db.rollback()
-        if os.path.exists(file_path):
-            os.remove(file_path)
+        delete_stored_file(file_path)
         raise
 
-    if old_path and old_path != file_path and os.path.exists(old_path):
-        os.remove(old_path)
+    if old_path and old_path != file_path:
+        delete_stored_file(old_path)
 
     return note
 
@@ -332,23 +289,7 @@ def download_attachment(
     if note is None or not note.file_path:
         raise HTTPException(status_code=404, detail="Attachment not found")
 
-    if not os.path.exists(note.file_path):
-        raise HTTPException(status_code=404, detail="File missing on server")
-
-    media_types = {
-        ".pdf": "application/pdf",
-        ".png": "image/png",
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".txt": "text/plain",
-    }
-    ext = Path(note.file_name or note.file_path).suffix.lower()
-
-    return FileResponse(
-        path=note.file_path,
-        filename=note.file_name,
-        media_type=media_types.get(ext),
-    )
+    return open_stored_file(note.file_path, note.file_name)
 
 
 @app.delete("/notes/{note_id}/attachment", response_model=NoteResponse)
@@ -377,7 +318,6 @@ def delete_attachment(
         db.rollback()
         raise
 
-    if old_path and os.path.exists(old_path):
-        os.remove(old_path)
+    delete_stored_file(old_path)
 
     return note

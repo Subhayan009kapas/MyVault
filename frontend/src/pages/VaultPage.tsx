@@ -497,7 +497,7 @@ export function VaultPage() {
               <div className="detail-header">
                 <div>
                   <p className="detail-label">Selected note</p>
-                  <h2>{selected.text || "Untitled note"}</h2>
+                  <p className="note-body">{selected.text || "Untitled note"}</p>
                   <p className="detail-meta">{formatDate(selected.created_at)}</p>
                 </div>
                 <div className="detail-actions">
